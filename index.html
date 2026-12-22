@@ -70,14 +70,24 @@
   @keyframes fuse { to { transform: scaleX(0); } }
   .shake { animation: shake .35s; }
   @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
-  #msg { height: 3.2em; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; line-height: 1.5; font-size: 1.05rem; }
+  #msg { padding: 0 34px; height: 3.2em; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; line-height: 1.5; font-size: 1.05rem; }
   /* The action label: a pen note with a highlighter stroke. Blue to choose, red to cross. */
   #turn { width: max-content; max-width: 100%; margin: 6px auto 2px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(transparent 62%, var(--hi) 62% 92%, transparent 92%); }
   #turn.cross { color: var(--red); background-image: linear-gradient(transparent 62%, #ffd5d5 62% 92%, transparent 92%); }
+  #turn.choose { position: relative; z-index: 0; overflow: visible; background: none; }
+  #turn.choose::after { content: ""; position: absolute; z-index: -1; left: 0; right: 0; bottom: .15em; height: .45em; border-radius: 4px; background: var(--hi); animation: stroke 1.4s ease-in-out infinite; }
+  @keyframes stroke { 50% { transform: scale(1.12, 1.9); background: #ffcc00; } }
+  @media (prefers-reduced-motion: reduce) { #turn.choose::after { animation: none; } }
   #turn.wait { opacity: .5; background: none; font-weight: 400; }
   body:not(.playing) { padding-top: max(44px, calc(env(safe-area-inset-top) + 36px)); }
   #pop { position: fixed; z-index: 5; top: max(6px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); display: flex; align-items: center; max-width: 230px; background: #fff; border: 2px solid var(--ink); border-radius: 999px; box-shadow: 2px 2px 0 var(--ink); }
   #pop button { border: 0; box-shadow: none; background: none; padding: 4px 8px; font-size: .8rem; line-height: 1.2; }
+  #gear { position: fixed; z-index: 5; top: max(6px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left)); width: 34px; height: 34px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+  dialog { width: min(330px, 92vw); color: var(--ink); background: var(--paper); border: 3px solid var(--ink); border-radius: 14px; box-shadow: 5px 5px 0 var(--ink); font: inherit; text-align: center; }
+  dialog::backdrop { background: rgba(29, 58, 138, .35); }
+  dialog label { display: block; margin: 14px 0 0; text-align: left; }
+  dialog output { float: right; }
+  dialog input[type=range] { width: 100%; margin: 6px 0 0; padding: 0; border: 0; accent-color: var(--red); }
   .hidden, #pop.hidden { display: none; }
 </style>
 </head>
@@ -86,6 +96,18 @@
   <button id="popInstall">📲 Install app</button>
   <button id="popClose" aria-label="Close">✕</button>
 </div>
+<button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M19.0 10.1L21.9 10.4L21.9 13.6L19.0 13.9L18.2 15.6L20.1 17.9L17.9 20.1L15.6 18.2L13.9 19.0L13.6 21.9L10.4 21.9L10.1 19.0L8.4 18.2L6.1 20.1L3.9 17.9L5.8 15.6L5.0 13.9L2.1 13.6L2.1 10.4L5.0 10.1L5.8 8.4L3.9 6.1L6.1 3.9L8.4 5.8L10.1 5.0L10.4 2.1L13.6 2.1L13.9 5.0L15.6 5.8L17.9 3.9L20.1 6.1L18.2 8.4Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">Settings</h2>
+  <label for="music">🎵 Music <output id="musicOut_"></output></label>
+  <input id="music" type="range" min="0" max="100" step="10">
+  <label for="sound">🔊 Sounds <output id="soundOut_"></output></label>
+  <input id="sound" type="range" min="0" max="100" step="10">
+  <label for="vibe">📳 Vibration <output id="vibeOut_"></output></label>
+  <input id="vibe" type="range" min="0" max="100" step="10">
+  <p id="noVibe" class="hidden">This phone's browser doesn't allow vibration.</p>
+  <div class="row"><button id="closeSettings" class="primary">Done</button></div>
+</dialog>
 <main>
   <h1>👑 Bingo King</h1>
 
@@ -230,10 +252,134 @@ function drawBoard(el, card, { player, onClick, canClick } = {}) {
   el.append(svg);
 }
 
+/* ---------- music and sound ---------- */
+// Everything is synthesised here, so there are no audio files and it works offline.
+let audio = null, sfxOut = null, musicOut = null, beatNo = 0, nextNote = 0, heard = null;
+// Levels run from 0 (off) to 100.
+const level = { music: 60, sound: 80, vibe: 60 };
+for (const key in level) {
+  try {
+    const v = localStorage.getItem('bk-' + key);
+    if (v !== null && +v >= 0 && +v <= 100) level[key] = +v;
+  } catch { /* private browsing */ }
+}
+// Loudness is heard on a curve, so square the slider.
+// QUIET keeps everything in the background, even next to other phone sounds.
+const QUIET = 0.45;
+const gainFor = (key, normal) => QUIET * (level[key] / normal) ** 2;
+
+// Phones only allow audio after a tap, so this runs on the first one.
+function startAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  if (!audio) {
+    audio = new Ctx();
+    sfxOut = audio.createGain();
+    musicOut = audio.createGain();
+    const muffle = audio.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.value = 1100;
+    sfxOut.connect(muffle);
+    musicOut.connect(muffle);
+    muffle.connect(audio.destination);
+    applyLevels();
+    setInterval(playMusic, 100);
+  }
+  if (audio.state !== 'running') audio.resume();
+}
+
+function tone(freq, at, length, volume, type = 'sine', out = sfxOut) {
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(volume, at + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  osc.connect(gain).connect(out);
+  osc.start(at);
+  osc.stop(at + length + 0.05);
+}
+
+// A soft original tune on a five-note (Bhupali) scale. 0 is a rest.
+const TUNE = [
+  523,0,659,0, 784,0,880,784, 659,0,587,0, 523,0,0,0,
+  587,0,659,0, 784,0,659,587, 523,0,440,0, 523,0,0,0,
+  784,0,880,0, 1047,0,880,784, 659,0,784,0, 587,0,0,0,
+  659,784,659,587, 523,0,587,0, 659,0,587,0, 523,0,0,0
+];
+function playMusic() {
+  if (audio.state !== 'running' || !level.music) return;
+  if (nextNote < audio.currentTime) nextNote = audio.currentTime + 0.05;
+  while (nextNote < audio.currentTime + 0.3) {
+    const step = beatNo % TUNE.length;
+    if (TUNE[step]) tone(TUNE[step], nextNote, 0.5, 0.05, 'sine', musicOut);
+    if (step % 8 === 0) tone(step % 32 < 16 ? 131 : 196, nextNote, 1.6, 0.05, 'sine', musicOut);
+    nextNote += 0.24;
+    beatNo++;
+  }
+}
+
+const SOUNDS = {
+  call:  t => { tone(660, t, .12, .2); tone(990, t + .08, .18, .2); },
+  heard: t => { tone(880, t, .5, .22, 'sine'); tone(1320, t + .12, .6, .16, 'sine'); },
+  cross: t => { tone(300, t, .07, .12, 'triangle'); tone(220, t + .07, .09, .12, 'triangle'); },
+  wrong: t => { tone(180, t, .2, .16, 'triangle'); },
+  claim: t => [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * .08, .25, .2)),
+  win:   t => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, t + i * .13, .35, .22)),
+  lose:  t => [392, 330, 262].forEach((f, i) => tone(f, t + i * .22, .4, .2))
+};
+// Browsers only set how long a buzz lasts, so strength scales the length.
+const BUZZ = {
+  call: [25], heard: [60, 60, 60], cross: [35], wrong: [90, 50, 90],
+  claim: [40, 40, 90], win: [120, 60, 120, 60, 260], lose: [260]
+};
+function buzz(name) {
+  if (!navigator.vibrate || !level.vibe) return;
+  navigator.vibrate(BUZZ[name].map((ms, i) => i % 2 ? ms : Math.round(ms * level.vibe / 60)));
+}
+// Every game event makes its sound and its buzz together.
+function sfx(name) {
+  if (audio && level.sound) SOUNDS[name](audio.currentTime + 0.01);
+  buzz(name);
+}
+
+function applyLevels() {
+  for (const key in level) {
+    $(key).value = level[key];
+    $(key + 'Out_').textContent = level[key] ? level[key] + '%' : 'Off';
+  }
+  if (musicOut) {
+    musicOut.gain.value = gainFor('music', 60);
+    sfxOut.gain.value = gainFor('sound', 80);
+  }
+}
+for (const key in level) {
+  $(key).oninput = () => {
+    level[key] = +$(key).value;
+    try { localStorage.setItem('bk-' + key, level[key]); } catch { /* private browsing */ }
+    applyLevels();
+  };
+}
+// Letting go of a slider gives a sample at the new strength.
+$('sound').onchange = () => { startAudio(); if (audio && level.sound) SOUNDS.claim(audio.currentTime + 0.01); };
+$('vibe').onchange = () => buzz('claim');
+$('gear').onclick = () => $('settings').showModal();
+$('closeSettings').onclick = () => $('settings').close();
+if (!navigator.vibrate) {
+  $('vibe').disabled = true;
+  $('noVibe').classList.toggle('hidden', false);
+}
+applyLevels();
+
+['pointerdown', 'touchend', 'keydown'].forEach(e => document.addEventListener(e, startAudio));
+document.addEventListener('visibilitychange', () => {
+  if (audio) document.hidden ? audio.suspend() : audio.resume();
+});
+
 /* ---------- filling the cards ---------- */
 function newGame() {
   clearTimeout(timer);
-  called = new Set(); last = null; turn = 0;
+  called = new Set(); last = null; turn = 0; heard = null;
   phase = 'call';
   ready = [false, false]; again = [false, false];
   players.forEach(p => Object.assign(p, { card: Array(25).fill(0), marks: new Set(), claimed: [], hints: new Set(), shownHint: null }));
@@ -312,9 +458,10 @@ function renderGame() {
     claim: 'Claim your line'
   }[action];
   $('turn').className = action;
+  if (action === 'cross' && heard !== last) { heard = last; sfx('heard'); }
   $('msg').textContent = !mine ? ''
     : phase === 'cross' ? hint(view, 'cross', `${players[1 - v].name} called`)
-    : phase === 'end' ? hint(view, 'end', 'Spot a full line? Tap your next letter before the red bar runs out!')
+    : phase === 'end' ? hint(view, 'end', 'Spot a line? Tap your letter before the bar runs out!')
     : '';
 
   const toCross = mine && phase === 'cross';
@@ -355,13 +502,15 @@ function startFuse(p) {
 function tapNumber(n, cell) {
   const me = players[turn];
   if (phase === 'cross') {
-    if (n !== last) return shake(cell);
+    if (n !== last) { sfx('wrong'); return shake(cell); }
+    sfx('cross');
     me.marks.add(n);
     me.shownHint = null;
     phase = 'call';
   } else {
     if (called.has(n)) return;
     called.add(n); me.marks.add(n); last = n;
+    sfx('call');
     if (mode === 'online') send({ t: 'call', n });
     me.shownHint = null;
     phase = 'end';
@@ -379,11 +528,12 @@ function takeLine(p) {
 
 function claim(button) {
   const me = players[turn];
-  if (!takeLine(me)) { shake(button); $('msg').textContent = 'No new full line yet!'; return; }
+  if (!takeLine(me)) { sfx('wrong'); shake(button); $('msg').textContent = 'No new full line yet!'; return; }
   if (me.claimed.length === 5) {
     if (mode === 'online') send({ t: 'win', ...reveal(me) });
     return finish(turn);
   }
+  sfx('claim');
   renderGame();
 }
 
@@ -451,6 +601,7 @@ function finish(win) {
   $('again').disabled = false;
   drawFinals();
   show('over');
+  sfx(win === viewer() ? 'win' : 'lose');
   popUp('end');
 }
 
