@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d3a8a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bingo King">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Bingo King</title>
+<style>
+  :root { --ink:#1d3a8a; --red:#c0262d; --paper:#fdfcf6; --rule:#cfe0f2; --hi:#ffe566; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100dvh; color: var(--ink);
+    font-family: "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive;
+    background: var(--paper) repeating-linear-gradient(transparent 0 31px, var(--rule) 31px 32px);
+    display: flex; justify-content: center;
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+  }
+  main { width: 100%; max-width: 420px; text-align: center; }
+  h1 { margin: 4px 0 12px; font-size: 2rem; }
+  h2 { margin: 8px 0; font-size: 1.3rem; }
+  p { margin: 8px 0; }
+  section { display: none; }
+  section.on { display: block; }
+  button, input {
+    font: inherit; color: var(--ink); background: #fff;
+    border: 2px solid var(--ink); border-radius: 8px; padding: 8px 14px;
+  }
+  button { cursor: pointer; box-shadow: 2px 2px 0 var(--ink); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary, button.sel { background: var(--ink); color: #fff; }
+  input { width: 100%; margin-bottom: 8px; text-align: center; user-select: text; -webkit-user-select: text; }
+  body.playing h1 { display: none; }
+  #roomCode { font-size: 3rem; letter-spacing: .2em; color: var(--red); user-select: text; -webkit-user-select: text; }
+  .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 12px 0; }
+  .board { position: relative; width: 100%; max-width: 380px; margin: 8px auto; aspect-ratio: 1; }
+  .grid { display: grid; grid-template: repeat(5, minmax(0, 1fr)) / repeat(5, minmax(0, 1fr)); height: 100%; border: 3px solid var(--ink); background: #fff; }
+  .cell {
+    position: relative; border: 1px solid var(--ink); border-radius: 0; box-shadow: none;
+    padding: 0; font-size: clamp(1.1rem, 6vw, 1.6rem); min-width: 0; min-height: 0;
+  }
+  .cell:disabled { opacity: 1; }
+  .cell.crossed { color: var(--ink); }
+  .cell.crossed::after {
+    content: "✕"; position: absolute; inset: 0; display: grid; place-items: center;
+    color: var(--red); font-size: 2em; opacity: .4;
+  }
+  @media (hover: hover) { .cell:not(:disabled):hover { background: #e8f0ff; } }
+  .board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .board line { stroke: var(--red); stroke-width: 1; stroke-linecap: round; opacity: .55; }
+  .letters { display: flex; justify-content: center; gap: 6px; }
+  .letters button { width: 52px; height: 52px; padding: 0; border-radius: 50%; font-size: 1.5rem; }
+  .letters button.got { background: var(--red); border-color: var(--red); color: #fff; }
+  .letters button:disabled { opacity: 1; cursor: default; }
+  #called { width: 72px; height: 72px; line-height: 1; overflow: hidden; margin: 4px auto; display: grid; place-items: center; font-size: 2.4rem; color: var(--red); background: #fff; border: 4px solid var(--red); border-radius: 50%; visibility: hidden; }
+  #called.on { visibility: visible; }
+  #next { position: relative; overflow: hidden; width: 100%; max-width: 380px; }
+  #next i { position: absolute; left: 0; bottom: 0; height: 6px; width: 100%; background: var(--red); transform-origin: left; animation: fuse linear forwards; }
+  @keyframes fuse { to { transform: scaleX(0); } }
+  .shake { animation: shake .35s; }
+  @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+  #msg { height: 3.2em; overflow: hidden; line-height: 1.5; font-size: 1.05rem; }
+  #turn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .big { font-size: 4rem; color: var(--red); margin: 8px 0; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>👑 Bingo King</h1>
+
+  <section id="setup" class="on">
+    <p>Cross the called numbers yourself. When you spot a full line, tap the next letter of <b>B-I-N-G-O</b> to claim it. Miss it and it doesn't count!</p>
+    <div class="row">
+      <button id="modeOnline" class="sel">2 phones</button>
+      <button id="modeSame">1 phone</button>
+      <button id="modeCpu">vs Computer</button>
+    </div>
+    <input id="name1" maxlength="14" placeholder="Your name" aria-label="Your name">
+    <input id="name2" maxlength="14" placeholder="Player 2 name" aria-label="Player 2 name" class="hidden">
+    <div id="onlineBox">
+      <div class="row"><button id="create" class="primary">Create a room</button></div>
+      <p>or join your friend's room</p>
+      <input id="code" maxlength="5" placeholder="Room code" aria-label="Room code" autocapitalize="characters" autocomplete="off">
+      <div class="row"><button id="join">Join</button></div>
+    </div>
+    <div class="row"><button id="start" class="primary hidden">Start</button></div>
+    <p id="netMsg" aria-live="polite"></p>
+  </section>
+
+  <section id="lobby">
+    <h2 id="lobbyTitle"></h2>
+    <p id="roomCode"></p>
+    <p id="lobbyInfo"></p>
+    <div class="row">
+      <button id="share" class="primary">Share invite</button>
+      <button id="cancel">Leave</button>
+    </div>
+  </section>
+
+  <section id="pass">
+    <div id="passInfo"></div>
+    <p class="big">🙈</p>
+    <h2 id="passTo"></h2>
+    <p>Others, no peeking!</p>
+    <div class="row"><button id="ready" class="primary">I'm ready</button></div>
+  </section>
+
+  <section id="fill">
+    <h2 id="fillTitle"></h2>
+    <p id="fillHint"></p>
+    <div id="fillBoard" class="board"></div>
+    <div class="row">
+      <button id="random">🎲 Random</button>
+      <button id="undo">Undo</button>
+      <button id="clear">Clear</button>
+      <button id="done" class="primary">Done</button>
+    </div>
+  </section>
+
+  <section id="game">
+    <h2 id="turn"></h2>
+    <div id="called" aria-live="assertive"></div>
+    <p id="msg" aria-live="polite"></p>
+    <div id="playBoard" class="board"></div>
+    <div id="claim" class="letters"></div>
+    <div class="row"><button id="next" class="hidden">✏️ Passing the turn… tap to pass now<i id="fuse"></i></button></div>
+  </section>
+
+  <section id="over">
+    <h2 id="winner"></h2>
+    <p id="how"></p>
+    <div id="finals"></div>
+    <div class="row">
+      <button id="again" class="primary">Play again</button>
+      <button id="home">Change players</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const NUMS = Array.from({ length: 25 }, (_, i) => i + 1);
+
+// 5 rows, 5 columns, 2 diagonals (cell indexes 0-24)
+const LINES = [];
+for (let i = 0; i < 5; i++) {
+  LINES.push([0,1,2,3,4].map(j => i * 5 + j));
+  LINES.push([0,1,2,3,4].map(j => j * 5 + i));
+}
+LINES.push([0,6,12,18,24], [4,8,12,16,20]);
+
+// phase: 'cross' the other player's number, 'call' your own, then 'end' your turn
+let mode = 'online', seat = 0, players = [], turn = 0, phase = 'call', called = new Set(), last = null, filling = 0, timer = null;
+
+const shuffle = a => {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+// Only numbers a player has crossed themselves count towards their lines.
+const completed = p => LINES.filter(l => l.every(i => p.marks.has(p.card[i])));
+const show = id => {
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === id));
+  document.body.classList.toggle('playing', id === 'game');
+};
+// Whose card this screen shows.
+const viewer = () => mode === 'online' ? seat : mode === 'cpu' ? 0 : turn;
+
+function shake(el) {
+  el.classList.toggle('shake', false);
+  void el.offsetWidth; // restart the animation
+  el.classList.toggle('shake', true);
+}
+
+function letters(p, onClick) {
+  return [..."BINGO"].map((ch, i) => {
+    const b = document.createElement('button');
+    b.textContent = ch;
+    if (i < p.claimed.length) b.className = 'got';
+    b.setAttribute('aria-label', `${ch}${i < p.claimed.length ? ' claimed' : ''}`);
+    b.disabled = !(onClick && i === p.claimed.length);
+    if (!b.disabled) b.onclick = () => onClick(b);
+    return b;
+  });
+}
+
+function drawBoard(el, card, { player, onClick, canClick } = {}) {
+  el.innerHTML = '';
+  const grid = document.createElement('div');
+  grid.className = 'grid';
+  card.forEach((n, i) => {
+    const c = document.createElement('button');
+    c.className = 'cell';
+    c.textContent = n || '';
+    const crossed = player && player.marks.has(n);
+    c.setAttribute('aria-label', n ? `${n}${crossed ? ' crossed' : ''}` : `empty cell ${i + 1}`);
+    if (crossed) c.classList.add('crossed');
+    c.disabled = !(canClick && canClick(n, i));
+    if (!c.disabled) c.onclick = () => onClick(n, i, c);
+    grid.append(c);
+  });
+  el.append(grid);
+  if (!player) return;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  player.claimed.forEach(l => {
+    const at = i => [(i % 5) * 20 + 10, Math.floor(i / 5) * 20 + 10];
+    const [x1, y1] = at(l[0]), [x2, y2] = at(l[4]);
+    const line = document.createElementNS(NS, 'line');
+    Object.entries({ x1, y1, x2, y2 }).forEach(([k, v]) => line.setAttribute(k, v));
+    svg.append(line);
+  });
+  el.append(svg);
+}
+
+function handover(name, info, then, title = `Pass to ${name}`) {
+  $('passInfo').textContent = info;
+  $('passTo').textContent = title;
+  $('ready').onclick = then;
+  show('pass');
+}
+
+/* ---------- filling the cards ---------- */
+function newGame() {
+  clearTimeout(timer);
+  called = new Set(); last = null; turn = 0;
+  phase = 'call';
+  ready = [false, false]; again = [false, false];
+  players.forEach(p => Object.assign(p, { card: Array(25).fill(0), marks: new Set(), claimed: [], hints: new Set(), shownHint: null }));
+  if (mode === 'cpu') players[1].card = shuffle(NUMS);
+  startFill(mode === 'online' ? seat : 0);
+}
+
+function startFill(i) {
+  filling = i;
+  const open = () => { show('fill'); renderFill(); };
+  if (mode === 'same') handover(players[i].name, 'Time to fill your card.', open);
+  else open();
+}
+
+function renderFill() {
+  const card = players[filling].card;
+  const next = card.filter(Boolean).length + 1;
+  $('fillTitle').textContent = `${players[filling].name}, fill your card`;
+  $('fillHint').textContent = next <= 25
+    ? `Tap an empty cell to write ${next}, or press Random.`
+    : 'Card ready. Press Done, or Random for a new mix.';
+  drawBoard($('fillBoard'), card, {
+    canClick: n => !n,
+    onClick: (_, i) => { card[i] = next; renderFill(); }
+  });
+  $('done').disabled = next <= 25;
+  $('undo').disabled = $('clear').disabled = next === 1;
+}
+
+$('random').onclick = () => { players[filling].card = shuffle(NUMS); renderFill(); };
+$('undo').onclick = () => {
+  const card = players[filling].card;
+  card[card.indexOf(Math.max(...card))] = 0;
+  renderFill();
+};
+$('clear').onclick = () => { players[filling].card.fill(0); renderFill(); };
+$('done').onclick = () => {
+  if (mode === 'online') {
+    ready[seat] = true;
+    send({ t: 'ready' });
+    return startIfReady();
+  }
+  if (mode === 'same' && filling === 0) return startFill(1);
+  if (mode === 'cpu') openTurn();
+  else handover(players[0].name, `Both cards are ready. Pass the device to ${players[0].name}.`, openTurn, `${players[0].name}'s turn`);
+};
+
+function startIfReady() {
+  if (ready[0] && ready[1]) openTurn();
+  else if (ready[seat]) lobby('Card ready!', `Waiting for ${players[1 - seat].name} to fill their card…`);
+}
+
+/* ---------- playing ---------- */
+function openTurn() { show('game'); renderGame(); }
+
+// Each hint is shown only the first time a player meets that situation.
+function hint(p, key, text) {
+  if (p.shownHint === key) return text; // still in the same moment
+  if (p.hints.has(key)) return '';
+  p.hints.add(key);
+  p.shownHint = key;
+  return text;
+}
+
+// The screen only ever shows one player's own card and letters.
+function renderGame() {
+  clearTimeout(timer);
+  const v = viewer();
+  const view = players[v];
+  const mine = turn === v;
+  const noneLeft = phase === 'call' && called.size === 25;
+  const ending = mine && (phase === 'end' || noneLeft);
+
+  $('turn').textContent = mine ? 'Your turn' : `${players[turn].name}'s turn`;
+  $('msg').textContent = !mine ? ''
+    : phase === 'cross' ? hint(view, 'cross', `${players[1 - v].name} called ${last}. Find it on your card and cross it.`)
+    : phase === 'end' ? hint(view, 'end', 'Spot a full line? Tap your next letter before the red bar runs out!')
+    : noneLeft ? '' : hint(view, 'call', 'Now call a number: tap it on your card.');
+
+  const toCross = mine && phase === 'cross';
+  $('called').textContent = toCross ? last : '';
+  $('called').classList.toggle('on', toCross);
+
+  drawBoard($('playBoard'), view.card, {
+    player: view,
+    canClick: n => mine && phase !== 'end' && !view.marks.has(n),
+    onClick: (n, _, cell) => tapNumber(n, cell)
+  });
+  $('claim').replaceChildren(...letters(view, mine ? claim : null));
+  $('next').classList.toggle('hidden', !ending);
+  if (ending) startFuse(view);
+}
+
+// The turn passes by itself. A claim restarts the countdown.
+function startFuse(p) {
+  // With under 5 crosses no line is possible, so don't make anyone wait.
+  // The wait never depends on whether a line is ready, so it gives nothing away.
+  const ms = p.marks.size < 5 ? 1200 : 5000;
+  const bar = $('fuse');
+  bar.style.animationName = 'none';
+  void bar.offsetWidth; // restart the animation
+  bar.style.animationName = '';
+  bar.style.animationDuration = `${ms}ms`;
+  timer = setTimeout(endTurn, ms);
+}
+
+function tapNumber(n, cell) {
+  const me = players[turn];
+  if (phase === 'cross') {
+    if (n !== last) return shake(cell);
+    me.marks.add(n);
+    me.shownHint = null;
+    phase = 'call';
+  } else {
+    if (called.has(n)) return;
+    called.add(n); me.marks.add(n); last = n;
+    if (mode === 'online') send({ t: 'call', n });
+    me.shownHint = null;
+    phase = 'end';
+  }
+  renderGame();
+}
+
+// Claims one finished line for the next letter. Returns false if there is none.
+function takeLine(p) {
+  const line = completed(p).find(l => !p.claimed.includes(l));
+  if (!line || p.claimed.length >= 5) return false;
+  p.claimed.push(line);
+  return true;
+}
+
+function claim(button) {
+  const me = players[turn];
+  if (!takeLine(me)) { shake(button); $('msg').textContent = 'No new full line yet!'; return; }
+  if (me.claimed.length === 5) {
+    if (mode === 'online') send({ t: 'win', ...reveal(me) });
+    return finish(turn);
+  }
+  renderGame();
+}
+
+function endTurn() {
+  clearTimeout(timer);
+  turn = 1 - turn;
+  if (mode === 'online') {
+    send({ t: 'pass' });
+    return renderGame();
+  }
+  startPhase();
+  if (mode === 'cpu') {
+    renderGame();
+    timer = setTimeout(cpuTurn, 900);
+  } else {
+    handover(players[turn].name, `Pass the device to ${players[turn].name}.`, openTurn, `${players[turn].name}'s turn`);
+  }
+}
+
+function startPhase() {
+  players[turn].shownHint = null;
+  phase = players[turn].marks.has(last) ? 'call' : 'cross'; // nothing new to cross once all 25 are called
+}
+$('next').onclick = endTurn;
+
+function cpuClaim() {
+  const cpu = players[1];
+  while (takeLine(cpu));
+  if (cpu.claimed.length === 5) { finish(1); return true; }
+  return false;
+}
+
+function cpuTurn() {
+  const cpu = players[1];
+  cpu.marks.add(last);
+  if (cpuClaim()) return;
+  if (called.size < 25) {
+    const n = cpuPick();
+    called.add(n); cpu.marks.add(n); last = n;
+    if (cpuClaim()) return;
+    phase = 'cross';
+  } else {
+    phase = 'call';
+  }
+  turn = 0;
+  players[0].shownHint = null;
+  renderGame();
+}
+
+// Prefers numbers that sit on lines which are already nearly full.
+function cpuPick() {
+  const card = players[1].card;
+  let best = [], top = -1;
+  card.forEach((n, i) => {
+    if (called.has(n)) return;
+    const value = LINES.filter(l => l.includes(i))
+      .reduce((sum, l) => sum + (1 + l.filter(j => called.has(card[j])).length) ** 3, 0);
+    if (value > top) { top = value; best = [n]; }
+    else if (value === top) best.push(n);
+  });
+  return shuffle(best)[0];
+}
+
+// Cards are revealed only once the game is over.
+function finish(win) {
+  clearTimeout(timer);
+  $('winner').textContent = `👑 ${players[win].name} is the Bingo King!`;
+  $('how').textContent = `Winning call: ${last}.`;
+  $('again').disabled = false;
+  drawFinals();
+  show('over');
+}
+
+function drawFinals() {
+  // Online, the other card arrives a moment after the win.
+  $('finals').replaceChildren(...players.filter(p => p.card.every(Boolean)).map(p => {
+    const wrap = document.createElement('div');
+    const name = document.createElement('h2');
+    name.textContent = p.name;
+    const board = document.createElement('div');
+    board.className = 'board';
+    drawBoard(board, p.card, { player: p });
+    const row = document.createElement('div');
+    row.className = 'letters';
+    row.append(...letters(p));
+    wrap.append(name, board, row);
+    return wrap;
+  }));
+}
+
+/* ---------- two phones ---------- */
+// Phones talk directly (WebRTC). PeerJS's free public server only introduces them.
+// A card stays on its own phone until the game is over.
+const PEERJS = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+const ROOM = 'bingoking-v1-';
+let peer = null, conn = null, ready = [false, false], again = [false, false], beat = null, missed = 0;
+
+const send = msg => { if (conn && conn.open) conn.send(msg); };
+const reveal = p => ({ card: p.card, marks: [...p.marks], claimed: p.claimed });
+
+function loadPeer() {
+  if (window.Peer) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const tag = document.createElement('script');
+    tag.src = PEERJS;
+    tag.onload = ok;
+    tag.onerror = () => { tag.remove(); fail(); };
+    document.head.append(tag);
+  });
+}
+
+function lobby(title, info, code = '') {
+  $('lobbyTitle').textContent = title;
+  $('lobbyInfo').textContent = info;
+  $('roomCode').textContent = code;
+  $('share').classList.toggle('hidden', !code);
+  show('lobby');
+}
+
+function leave(why = '') {
+  clearTimeout(timer); clearInterval(beat);
+  const old = peer;
+  peer = conn = null; // cleared first, so close events from the old connection are ignored
+  if (old) old.destroy();
+  $('netMsg').textContent = why;
+  show('setup');
+}
+
+async function goOnline(asHost, code) {
+  leave('Connecting…');
+  try { await loadPeer(); }
+  catch { return leave('Could not reach the internet. Try again, or play on 1 phone.'); }
+  seat = asHost ? 0 : 1;
+  const mine = $('name1').value.trim() || (asHost ? 'Player 1' : 'Player 2');
+  const p = peer = asHost ? new Peer(ROOM + code) : new Peer();
+
+  p.on('open', () => {
+    if (p !== peer) return;
+    if (asHost) lobby('Your room code', 'Send it to your friend, then wait here.', code);
+    else {
+      lobby('Joining…', `Looking for room ${code}.`);
+      wire(p.connect(ROOM + code, { reliable: true }), mine);
+    }
+  });
+  p.on('connection', c => {
+    if (p !== peer || conn) return c.on('open', () => c.close()); // room is full
+    wire(c, mine);
+  });
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (e.type === 'unavailable-id') return goOnline(true, newCode());
+    if (e.type === 'peer-unavailable') return leave(`No room called ${code}. Check the code.`);
+    if (!conn || !conn.open) leave('Could not connect. Check your internet and try again.');
+  });
+}
+
+function wire(c, mine) {
+  conn = c;
+  c.on('open', () => {
+    if (c !== conn) return;
+    if (seat === 1) send({ t: 'hello', name: mine });
+    missed = 0;
+    // Count silent ticks, not clock time, so a phone waking from sleep isn't misjudged.
+    beat = setInterval(() => {
+      send({ t: 'ping' });
+      if (++missed > 10) leave('Lost the connection to your friend.');
+    }, 3000);
+  });
+  c.on('data', msg => { if (c === conn) receive(msg, mine); });
+  c.on('close', () => { if (c === conn) leave('Your friend left the game.'); });
+}
+
+function receive(m, mine) {
+  missed = 0;
+  const other = 1 - seat;
+  if (m.t === 'hello') {
+    players = [];
+    players[seat] = { name: mine };
+    players[other] = { name: String(m.name).slice(0, 14) };
+    if (seat === 0) send({ t: 'hello', name: mine });
+    newGame();
+  } else if (m.t === 'ready') {
+    ready[other] = true;
+    startIfReady();
+  } else if (m.t === 'call' && NUMS.includes(m.n)) {
+    called.add(m.n); last = m.n;
+  } else if (m.t === 'pass') {
+    turn = seat;
+    startPhase();
+    renderGame();
+  } else if (m.t === 'win' || m.t === 'reveal') {
+    Object.assign(players[other], { card: m.card, marks: new Set(m.marks), claimed: m.claimed });
+    if (m.t === 'win') { finish(other); send({ t: 'reveal', ...reveal(players[seat]) }); }
+    else drawFinals();
+  } else if (m.t === 'again') {
+    again[other] = true;
+    if (again[seat]) newGame();
+    else $('how').textContent = `${players[other].name} wants a rematch!`;
+  }
+}
+
+/* ---------- setup ---------- */
+const newCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
+
+function setMode(m) {
+  mode = m;
+  $('modeOnline').classList.toggle('sel', m === 'online');
+  $('modeSame').classList.toggle('sel', m === 'same');
+  $('modeCpu').classList.toggle('sel', m === 'cpu');
+  $('onlineBox').classList.toggle('hidden', m !== 'online');
+  $('start').classList.toggle('hidden', m === 'online');
+  $('name2').classList.toggle('hidden', m !== 'same');
+  $('netMsg').textContent = '';
+}
+$('modeOnline').onclick = () => setMode('online');
+$('modeSame').onclick = () => setMode('same');
+$('modeCpu').onclick = () => setMode('cpu');
+$('create').onclick = () => goOnline(true, newCode());
+$('join').onclick = () => {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 5) { $('netMsg').textContent = 'Type the 5-letter room code.'; return; }
+  goOnline(false, code);
+};
+$('cancel').onclick = () => leave();
+$('share').onclick = async () => {
+  const code = $('roomCode').textContent;
+  const url = `${location.origin}${location.pathname}?room=${code}`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Bingo King', text: `Play Bingo King with me! Room ${code}`, url });
+    else { await navigator.clipboard.writeText(url); $('lobbyInfo').textContent = 'Invite link copied.'; }
+  } catch { /* share sheet closed */ }
+};
+$('start').onclick = () => {
+  players = [
+    { name: $('name1').value.trim() || 'Player 1' },
+    { name: mode === 'cpu' ? 'Computer' : $('name2').value.trim() || 'Player 2' }
+  ];
+  newGame();
+};
+$('again').onclick = () => {
+  if (mode !== 'online') return newGame();
+  again[seat] = true;
+  send({ t: 'again' });
+  if (again[1 - seat]) newGame();
+  else { $('again').disabled = true; $('how').textContent = `Waiting for ${players[1 - seat].name}…`; }
+};
+$('home').onclick = () => leave();
+
+const invited = new URLSearchParams(location.search).get('room');
+if (invited) $('code').value = invited.slice(0, 5).toUpperCase();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
