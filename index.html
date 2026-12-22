@@ -61,7 +61,10 @@
   .letters button.got { background: var(--red); border-color: var(--red); color: #fff; }
   .letters button:disabled { opacity: 1; cursor: default; }
   #called { width: 72px; height: 72px; line-height: 1; overflow: hidden; margin: 4px auto; display: grid; place-items: center; font-size: 2.4rem; color: var(--red); background: #fff; border: 4px solid var(--red); border-radius: 50%; visibility: hidden; }
-  #called.on { visibility: visible; }
+  #called.on { visibility: visible; animation: breathe 1.6s ease-in-out infinite; }
+  /* Scaling only, so the card below never moves. */
+  @keyframes breathe { 50% { transform: scale(1.14); } }
+  @media (prefers-reduced-motion: reduce) { #called.on { animation: none; } }
   #next { position: relative; overflow: hidden; width: 100%; max-width: 380px; }
   #next i { position: absolute; left: 0; bottom: 0; height: 6px; width: 100%; background: var(--red); transform-origin: left; animation: fuse linear forwards; }
   @keyframes fuse { to { transform: scaleX(0); } }
