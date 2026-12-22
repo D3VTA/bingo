@@ -68,8 +68,11 @@
   .shake { animation: shake .35s; }
   @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
   #msg { height: 3.2em; overflow: hidden; line-height: 1.5; font-size: 1.05rem; }
-  #turn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .big { font-size: 4rem; color: var(--red); margin: 8px 0; }
+  #turn { width: max-content; max-width: 100%; margin: 6px auto 4px; padding: 4px 20px; border: 2px dashed var(--ink); border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .6; }
+  #turn.mine { opacity: 1; background: var(--hi); color: var(--red); border: 2px solid var(--red); box-shadow: 3px 3px 0 var(--red); animation: nudge 1.4s ease-in-out infinite; }
+  #turn.mine::before, #turn.mine::after { content: "👇"; margin: 0 8px; }
+  @keyframes nudge { 0%, 60%, 100% { transform: none; } 70% { transform: translateY(4px) scale(1.07); } 80% { transform: none; } 90% { transform: translateY(2px) scale(1.03); } }
+  @media (prefers-reduced-motion: reduce) { #turn.mine { animation: none; } }
   .hidden { display: none; }
 </style>
 </head>
@@ -81,11 +84,9 @@
     <p>Cross the called numbers yourself. When you spot a full line, tap the next letter of <b>B-I-N-G-O</b> to claim it. Miss it and it doesn't count!</p>
     <div class="row">
       <button id="modeOnline" class="sel">2 phones</button>
-      <button id="modeSame">1 phone</button>
       <button id="modeCpu">vs Computer</button>
     </div>
     <input id="name1" maxlength="14" placeholder="Your name" aria-label="Your name">
-    <input id="name2" maxlength="14" placeholder="Player 2 name" aria-label="Player 2 name" class="hidden">
     <div id="onlineBox">
       <div class="row"><button id="create" class="primary">Create a room</button></div>
       <p>or join your friend's room</p>
@@ -108,14 +109,6 @@
     </div>
   </section>
 
-  <section id="pass">
-    <div id="passInfo"></div>
-    <p class="big">🙈</p>
-    <h2 id="passTo"></h2>
-    <p>Others, no peeking!</p>
-    <div class="row"><button id="ready" class="primary">I'm ready</button></div>
-  </section>
-
   <section id="fill">
     <h2 id="fillTitle"></h2>
     <p id="fillHint"></p>
@@ -129,9 +122,9 @@
   </section>
 
   <section id="game">
-    <h2 id="turn"></h2>
     <div id="called" aria-live="assertive"></div>
     <p id="msg" aria-live="polite"></p>
+    <h2 id="turn" aria-live="polite"></h2>
     <div id="playBoard" class="board"></div>
     <div id="claim" class="letters"></div>
     <div class="row"><button id="next" class="hidden">✏️ Passing the turn… tap to pass now<i id="fuse"></i></button></div>
@@ -178,7 +171,7 @@ const show = id => {
   document.body.classList.toggle('playing', id === 'game');
 };
 // Whose card this screen shows.
-const viewer = () => mode === 'online' ? seat : mode === 'cpu' ? 0 : turn;
+const viewer = () => mode === 'online' ? seat : 0;
 
 function shake(el) {
   el.classList.toggle('shake', false);
@@ -228,13 +221,6 @@ function drawBoard(el, card, { player, onClick, canClick } = {}) {
   el.append(svg);
 }
 
-function handover(name, info, then, title = `Pass to ${name}`) {
-  $('passInfo').textContent = info;
-  $('passTo').textContent = title;
-  $('ready').onclick = then;
-  show('pass');
-}
-
 /* ---------- filling the cards ---------- */
 function newGame() {
   clearTimeout(timer);
@@ -243,14 +229,13 @@ function newGame() {
   ready = [false, false]; again = [false, false];
   players.forEach(p => Object.assign(p, { card: Array(25).fill(0), marks: new Set(), claimed: [], hints: new Set(), shownHint: null }));
   if (mode === 'cpu') players[1].card = shuffle(NUMS);
-  startFill(mode === 'online' ? seat : 0);
+  startFill();
 }
 
-function startFill(i) {
-  filling = i;
-  const open = () => { show('fill'); renderFill(); };
-  if (mode === 'same') handover(players[i].name, 'Time to fill your card.', open);
-  else open();
+function startFill() {
+  filling = viewer();
+  show('fill');
+  renderFill();
 }
 
 function renderFill() {
@@ -281,9 +266,7 @@ $('done').onclick = () => {
     send({ t: 'ready' });
     return startIfReady();
   }
-  if (mode === 'same' && filling === 0) return startFill(1);
-  if (mode === 'cpu') openTurn();
-  else handover(players[0].name, `Both cards are ready. Pass the device to ${players[0].name}.`, openTurn, `${players[0].name}'s turn`);
+  openTurn();
 };
 
 function startIfReady() {
@@ -313,6 +296,7 @@ function renderGame() {
   const ending = mine && (phase === 'end' || noneLeft);
 
   $('turn').textContent = mine ? 'Your turn' : `${players[turn].name}'s turn`;
+  $('turn').classList.toggle('mine', mine);
   $('msg').textContent = !mine ? ''
     : phase === 'cross' ? hint(view, 'cross', `${players[1 - v].name} called ${last}. Find it on your card and cross it.`)
     : phase === 'end' ? hint(view, 'end', 'Spot a full line? Tap your next letter before the red bar runs out!')
@@ -388,12 +372,8 @@ function endTurn() {
     return renderGame();
   }
   startPhase();
-  if (mode === 'cpu') {
-    renderGame();
-    timer = setTimeout(cpuTurn, 900);
-  } else {
-    handover(players[turn].name, `Pass the device to ${players[turn].name}.`, openTurn, `${players[turn].name}'s turn`);
-  }
+  renderGame();
+  timer = setTimeout(cpuTurn, 900);
 }
 
 function startPhase() {
@@ -508,7 +488,7 @@ function leave(why = '') {
 async function goOnline(asHost, code) {
   leave('Connecting…');
   try { await loadPeer(); }
-  catch { return leave('Could not reach the internet. Try again, or play on 1 phone.'); }
+  catch { return leave('Could not reach the internet. Try again, or play the computer.'); }
   seat = asHost ? 0 : 1;
   const mine = $('name1').value.trim() || (asHost ? 'Player 1' : 'Player 2');
   const p = peer = asHost ? new Peer(ROOM + code) : new Peer();
@@ -584,15 +564,12 @@ const newCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
 function setMode(m) {
   mode = m;
   $('modeOnline').classList.toggle('sel', m === 'online');
-  $('modeSame').classList.toggle('sel', m === 'same');
   $('modeCpu').classList.toggle('sel', m === 'cpu');
   $('onlineBox').classList.toggle('hidden', m !== 'online');
   $('start').classList.toggle('hidden', m === 'online');
-  $('name2').classList.toggle('hidden', m !== 'same');
   $('netMsg').textContent = '';
 }
 $('modeOnline').onclick = () => setMode('online');
-$('modeSame').onclick = () => setMode('same');
 $('modeCpu').onclick = () => setMode('cpu');
 $('create').onclick = () => goOnline(true, newCode());
 $('join').onclick = () => {
@@ -612,7 +589,7 @@ $('share').onclick = async () => {
 $('start').onclick = () => {
   players = [
     { name: $('name1').value.trim() || 'Player 1' },
-    { name: mode === 'cpu' ? 'Computer' : $('name2').value.trim() || 'Player 2' }
+    { name: 'Computer' }
   ];
   newGame();
 };
