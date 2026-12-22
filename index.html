@@ -91,6 +91,8 @@
     </div>
     <div class="row"><button id="start" class="primary hidden">Start</button></div>
     <p id="netMsg" aria-live="polite"></p>
+    <div class="row"><button id="install" class="hidden">📲 Install app</button></div>
+    <p id="installHelp" class="hidden">To install: tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>
   </section>
 
   <section id="lobby">
@@ -619,6 +621,25 @@ $('again').onclick = () => {
   else { $('again').disabled = true; $('how').textContent = `Waiting for ${players[1 - seat].name}…`; }
 };
 $('home').onclick = () => leave();
+
+// Android and desktop Chrome offer an install prompt; iPhone only has the Share menu.
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent);
+let installPrompt = null;
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPrompt = e;
+  $('install').classList.toggle('hidden', false);
+});
+addEventListener('appinstalled', () => $('install').classList.toggle('hidden', true));
+$('install').onclick = async () => {
+  if (!installPrompt) return $('installHelp').classList.toggle('hidden', false);
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $('install').classList.toggle('hidden', true);
+};
+if (isApple && !installed) $('install').classList.toggle('hidden', false);
 
 const invited = new URLSearchParams(location.search).get('room');
 if (invited) $('code').value = invited.slice(0, 5).toUpperCase();
