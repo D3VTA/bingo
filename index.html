@@ -67,12 +67,11 @@
   @keyframes fuse { to { transform: scaleX(0); } }
   .shake { animation: shake .35s; }
   @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
-  #msg { height: 3.2em; overflow: hidden; line-height: 1.5; font-size: 1.05rem; }
-  #turn { width: max-content; max-width: 100%; margin: 6px auto 4px; padding: 4px 20px; border: 2px dashed var(--ink); border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .6; }
-  #turn.mine { opacity: 1; background: var(--hi); color: var(--red); border: 2px solid var(--red); box-shadow: 3px 3px 0 var(--red); animation: nudge 1.4s ease-in-out infinite; }
-  #turn.mine::before, #turn.mine::after { content: "👇"; margin: 0 8px; }
-  @keyframes nudge { 0%, 60%, 100% { transform: none; } 70% { transform: translateY(4px) scale(1.07); } 80% { transform: none; } 90% { transform: translateY(2px) scale(1.03); } }
-  @media (prefers-reduced-motion: reduce) { #turn.mine { animation: none; } }
+  #msg { height: 3.2em; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; line-height: 1.5; font-size: 1.05rem; }
+  /* The action label: a pen note with a highlighter stroke. Blue to choose, red to cross. */
+  #turn { width: max-content; max-width: 100%; margin: 6px auto 2px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(transparent 62%, var(--hi) 62% 92%, transparent 92%); }
+  #turn.cross { color: var(--red); background-image: linear-gradient(transparent 62%, #ffd5d5 62% 92%, transparent 92%); }
+  #turn.wait { opacity: .5; background: none; font-weight: 400; }
   body:not(.playing) { padding-top: max(44px, calc(env(safe-area-inset-top) + 36px)); }
   #pop { position: fixed; z-index: 5; top: max(6px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); display: flex; align-items: center; max-width: 230px; background: #fff; border: 2px solid var(--ink); border-radius: 999px; box-shadow: 2px 2px 0 var(--ink); }
   #pop button { border: 0; box-shadow: none; background: none; padding: 4px 8px; font-size: .8rem; line-height: 1.2; }
@@ -129,8 +128,8 @@
   </section>
 
   <section id="game">
-    <div id="called" aria-live="assertive"></div>
     <p id="msg" aria-live="polite"></p>
+    <div id="called" aria-live="assertive"></div>
     <h2 id="turn" aria-live="polite"></h2>
     <div id="playBoard" class="board"></div>
     <div id="claim" class="letters"></div>
@@ -302,12 +301,18 @@ function renderGame() {
   const noneLeft = phase === 'call' && called.size === 25;
   const ending = mine && (phase === 'end' || noneLeft);
 
-  $('turn').textContent = mine ? 'Your turn' : `${players[turn].name}'s turn`;
-  $('turn').classList.toggle('mine', mine);
+  const action = !mine ? 'wait' : phase === 'cross' ? 'cross' : phase === 'call' && !noneLeft ? 'choose' : 'claim';
+  $('turn').textContent = {
+    wait: `${players[turn].name} is choosing…`,
+    cross: 'Cross the number',
+    choose: 'Choose your number',
+    claim: 'Claim your line'
+  }[action];
+  $('turn').className = action;
   $('msg').textContent = !mine ? ''
-    : phase === 'cross' ? hint(view, 'cross', `${players[1 - v].name} called ${last}. Find it on your card and cross it.`)
+    : phase === 'cross' ? hint(view, 'cross', `${players[1 - v].name} called`)
     : phase === 'end' ? hint(view, 'end', 'Spot a full line? Tap your next letter before the red bar runs out!')
-    : noneLeft ? '' : hint(view, 'call', 'Now call a number: tap it on your card.');
+    : '';
 
   const toCross = mine && phase === 'cross';
   $('called').textContent = toCross ? last : '';
