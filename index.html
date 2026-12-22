@@ -12,10 +12,13 @@
 <title>Bingo King</title>
 <style>
   :root { --ink:#1d3a8a; --red:#c0262d; --paper:#fdfcf6; --rule:#cfe0f2; --hi:#ffe566; }
+  @font-face { font-family: "Bingo Hand"; font-weight: 400; font-display: swap; src: url(fonts/comic-neue-400.woff2) format("woff2"); }
+  @font-face { font-family: "Bingo Hand"; font-weight: 700; font-display: swap; src: url(fonts/comic-neue-700.woff2) format("woff2"); }
   * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100dvh; color: var(--ink);
-    font-family: "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive;
+    font-family: "Bingo Hand", sans-serif; font-weight: 700;
+    -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
     background: var(--paper) repeating-linear-gradient(transparent 0 31px, var(--rule) 31px 32px);
     display: flex; justify-content: center;
     padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
@@ -24,7 +27,7 @@
   main { width: 100%; max-width: 420px; text-align: center; }
   h1 { margin: 4px 0 12px; font-size: 2rem; }
   h2 { margin: 8px 0; font-size: 1.3rem; }
-  p { margin: 8px 0; }
+  p { margin: 8px 0; font-weight: 400; font-size: 1.1rem; }
   section { display: none; }
   section.on { display: block; }
   button, input {
