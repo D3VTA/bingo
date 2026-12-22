@@ -73,10 +73,17 @@
   #turn.mine::before, #turn.mine::after { content: "👇"; margin: 0 8px; }
   @keyframes nudge { 0%, 60%, 100% { transform: none; } 70% { transform: translateY(4px) scale(1.07); } 80% { transform: none; } 90% { transform: translateY(2px) scale(1.03); } }
   @media (prefers-reduced-motion: reduce) { #turn.mine { animation: none; } }
-  .hidden { display: none; }
+  body:not(.playing) { padding-top: max(44px, calc(env(safe-area-inset-top) + 36px)); }
+  #pop { position: fixed; z-index: 5; top: max(6px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); display: flex; align-items: center; max-width: 230px; background: #fff; border: 2px solid var(--ink); border-radius: 999px; box-shadow: 2px 2px 0 var(--ink); }
+  #pop button { border: 0; box-shadow: none; background: none; padding: 4px 8px; font-size: .8rem; line-height: 1.2; }
+  .hidden, #pop.hidden { display: none; }
 </style>
 </head>
 <body>
+<div id="pop" class="hidden">
+  <button id="popInstall">📲 Install app</button>
+  <button id="popClose" aria-label="Close">✕</button>
+</div>
 <main>
   <h1>👑 Bingo King</h1>
 
@@ -312,15 +319,23 @@ function renderGame() {
     onClick: (n, _, cell) => tapNumber(n, cell)
   });
   $('claim').replaceChildren(...letters(view, mine ? claim : null));
+  if (view.marks.size >= 10) popUp('middle'); // about half way to a BINGO
   $('next').classList.toggle('hidden', !ending);
   if (ending) startFuse(view);
 }
 
+// How long to wait before passing, going by how many numbers are crossed.
+// Lines are very unlikely early and common after 17, so the wait grows slowly at first.
+// It never depends on whether a line is ready, so it gives nothing away.
+function passTime(crosses) {
+  if (crosses < 5) return 1000; // no line is possible yet
+  const progress = Math.min(1, (crosses - 5) / 12); // 0 at 5 crosses, 1 from 17
+  return Math.round(2000 + 3000 * progress ** 2);
+}
+
 // The turn passes by itself. A claim restarts the countdown.
 function startFuse(p) {
-  // With under 5 crosses no line is possible, so don't make anyone wait.
-  // The wait never depends on whether a line is ready, so it gives nothing away.
-  const ms = p.marks.size < 5 ? 1200 : 5000;
+  const ms = passTime(p.marks.size);
   const bar = $('fuse');
   bar.style.animationName = 'none';
   void bar.offsetWidth; // restart the animation
@@ -428,6 +443,7 @@ function finish(win) {
   $('again').disabled = false;
   drawFinals();
   show('over');
+  popUp('end');
 }
 
 function drawFinals() {
@@ -610,16 +626,42 @@ addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
   installPrompt = e;
   $('install').classList.toggle('hidden', false);
+  popUp('start');
 });
-addEventListener('appinstalled', () => $('install').classList.toggle('hidden', true));
-$('install').onclick = async () => {
-  if (!installPrompt) return $('installHelp').classList.toggle('hidden', false);
+addEventListener('appinstalled', () => {
+  installPrompt = null;
+  $('install').classList.toggle('hidden', true);
+  $('pop').classList.toggle('hidden', true);
+});
+async function install(showHelp) {
+  if (!installPrompt) return showHelp();
   installPrompt.prompt();
   await installPrompt.userChoice;
   installPrompt = null;
   $('install').classList.toggle('hidden', true);
-};
-if (isApple && !installed) $('install').classList.toggle('hidden', false);
+  $('pop').classList.toggle('hidden', true);
+}
+$('install').onclick = () => install(() => $('installHelp').classList.toggle('hidden', false));
+
+// A tiny reminder, at most three times a visit: at the start, mid-match and after it.
+const popped = new Set();
+let popTimer = null;
+function popUp(moment) {
+  if (installed || popped.has(moment) || !(installPrompt || isApple)) return;
+  popped.add(moment);
+  $('popInstall').textContent = '📲 Install app';
+  $('pop').classList.toggle('hidden', false);
+  clearTimeout(popTimer);
+  popTimer = setTimeout(() => $('pop').classList.toggle('hidden', true), 6000);
+}
+$('popInstall').onclick = () => install(() => {
+  $('popInstall').textContent = 'Tap Share, then Add to Home Screen';
+});
+$('popClose').onclick = () => $('pop').classList.toggle('hidden', true);
+if (isApple && !installed) {
+  $('install').classList.toggle('hidden', false);
+  popUp('start');
+}
 
 const invited = new URLSearchParams(location.search).get('room');
 if (invited) $('code').value = invited.slice(0, 5).toUpperCase();
